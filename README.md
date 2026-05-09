@@ -59,7 +59,8 @@ sudo /path/to/register_mc.sh atm9 simplebackups
 - Preserves any existing real `<server>/world` directory by moving it aside once.
 - Symlinks `<server>/world` to the NVMe world directory.
 - Restores the newest backup from `<server>/<backup-folder>` only when
-  `/mnt/minecraft_live/<id>/world/level.dat` is missing.
+  `/mnt/minecraft_live/<id>/world/level.dat` is missing. If no backup exists,
+  it starts with an empty NVMe world and lets Minecraft create the world.
 - Starts the server in a `tmux` session named `mc_console`.
 - Restarts the server process if it exits. Crash restarts keep the current NVMe
   world instead of restoring an older backup.
