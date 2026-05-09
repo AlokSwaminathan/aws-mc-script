@@ -2,13 +2,14 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: sudo $0 <modpack_folder_name> <backup_folder>"
+  echo "Usage: sudo $0 <server_path> <backup_folder>"
   echo
-  echo "Example: sudo $0 atm9 simplebackups"
+  echo "Example: sudo $0 /home/ec2-user/persistent_servers/atm9 simplebackups"
+  echo "Example: sudo $0 ./persistent_servers/atm9 simplebackups"
   echo
   echo "Expected persistent layout:"
-  echo "  /home/ec2-user/persistent_servers/<pack>/server/             # server files, including run.sh"
-  echo "  /home/ec2-user/persistent_servers/<pack>/server/<backups>/   # world backups made by the mod/server"
+  echo "  <server_path>/             # server files, including run.sh"
+  echo "  <server_path>/<backups>/   # world backups made by the mod/server"
 }
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -21,11 +22,16 @@ if [[ $# -ne 2 ]]; then
   exit 1
 fi
 
-PACK_NAME="$1"
+SERVER_PATH="$1"
 SERVER_BACKUP_FOLDER="$2"
 
-if [[ ! "${PACK_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
-  echo "Error: pack name may only contain letters, numbers, dot, underscore, and dash."
+if [[ "${SERVER_PATH}" == *$'\0'* ]]; then
+  echo "Error: server path contains an invalid null byte."
+  exit 1
+fi
+
+if [[ ! "${SERVER_PATH}" =~ ^[A-Za-z0-9._~/-]+$ ]]; then
+  echo "Error: server path may only contain letters, numbers, dot, tilde, underscore, slash, and dash."
   exit 1
 fi
 
@@ -42,11 +48,22 @@ fi
 MC_USER="${MC_USER:-ec2-user}"
 MC_GROUP="${MC_GROUP:-ec2-user}"
 LIVE_ROOT="${LIVE_ROOT:-/mnt/minecraft_live}"
-PERSISTENT_ROOT="${PERSISTENT_ROOT:-/home/ec2-user/persistent_servers}"
-PACK_ROOT="${PERSISTENT_ROOT}/${PACK_NAME}"
-SERVER_DIR="${PACK_ROOT}/server"
+if [[ "${SERVER_PATH}" == "~" || "${SERVER_PATH}" == ~/* ]]; then
+  if [[ -n "${SUDO_USER:-}" ]]; then
+    SERVER_PATH="/home/${SUDO_USER}${SERVER_PATH:1}"
+  else
+    SERVER_PATH="${HOME}${SERVER_PATH:1}"
+  fi
+fi
+if [[ "${SERVER_PATH}" = /* ]]; then
+  SERVER_DIR="${SERVER_PATH}"
+else
+  SERVER_DIR="${PWD}/${SERVER_PATH}"
+fi
+SERVER_DIR="$(readlink -m "${SERVER_DIR}")"
 BACKUP_DIR="${SERVER_DIR}/${SERVER_BACKUP_FOLDER}"
-LIVE_PACK_DIR="${LIVE_ROOT}/${PACK_NAME}"
+SERVER_ID="$(echo "${SERVER_DIR}" | sed 's#^/##; s#[^A-Za-z0-9._-]#_#g')"
+LIVE_PACK_DIR="${LIVE_ROOT}/${SERVER_ID}"
 LIVE_WORLD_DIR="${LIVE_PACK_DIR}/world"
 NVME_DEVICE="${NVME_DEVICE:-}"
 
@@ -55,12 +72,7 @@ case "${LIVE_ROOT}" in
   *) echo "Error: LIVE_ROOT must be an absolute path under /mnt."; exit 1 ;;
 esac
 
-case "${PERSISTENT_ROOT}" in
-  /home/*|/mnt/*|/opt/*) ;;
-  *) echo "Error: PERSISTENT_ROOT must be an absolute path under /home, /mnt, or /opt."; exit 1 ;;
-esac
-
-required_commands=(blkid cp cut date find findmnt grep head ln mkdir mkfs.ext4 mount mv readlink rm sleep sort systemctl tar tmux unzip)
+required_commands=(blkid cp cut date echo find findmnt grep head ln mkdir mkfs.ext4 mount mv readlink rm sed sleep sort systemctl tar tmux unzip)
 for required_command in "${required_commands[@]}"; do
   if ! command -v "${required_command}" >/dev/null 2>&1; then
     echo "Error: ${required_command} is required. Install it in the AMI before registering a server."
@@ -97,9 +109,9 @@ if [[ ! -f "${SERVER_DIR}/run.sh" ]]; then
 fi
 
 mkdir -p "${SERVER_DIR}" "${BACKUP_DIR}"
-chown -R "${MC_USER}:${MC_GROUP}" "${PERSISTENT_ROOT}"
+chown -R "${MC_USER}:${MC_GROUP}" "${SERVER_DIR}"
 
-echo "Registering Minecraft server for pack: ${PACK_NAME}"
+echo "Registering Minecraft server at: ${SERVER_DIR}"
 echo "Persistent server directory: ${SERVER_DIR}"
 echo "Backup directory: ${BACKUP_DIR}"
 echo "Live NVMe mount root: ${LIVE_ROOT}"
@@ -108,7 +120,7 @@ echo "Live NVMe device: ${NVME_DEVICE}"
 
 cat > /etc/systemd/system/mc-startup.service <<EOF
 [Unit]
-Description=Minecraft Server (${PACK_NAME})
+Description=Minecraft Server (${SERVER_DIR})
 After=network-online.target
 Wants=network-online.target
 

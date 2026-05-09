@@ -4,44 +4,50 @@ This repo contains a registration script for running Minecraft server files from
 gp3 while putting only the `world/` directory on fast EC2 instance-store NVMe.
 
 This assumes your backup mod writes world backups into a folder under the server
-directory. On startup, the generated service symlinks `server/world` to the
+directory. On startup, the generated service symlinks `<server>/world` to the
 NVMe-backed world directory, restores the newest backup only when the NVMe world
 is missing, and then starts Minecraft.
 
 ## Layout
 
-Put each server pack under:
+Put each server pack wherever you want on persistent storage:
 
 ```text
-/home/ec2-user/persistent_servers/<pack-name>/
-  server/
-    run.sh
-    <backup-folder>/   # backups made by the mod/server
+<server-path>/
+  run.sh
+  <backup-folder>/   # backups made by the mod/server
 ```
 
 The live world is restored into:
 
 ```text
-/mnt/minecraft_live/<pack-name>/world/
+/mnt/minecraft_live/<server-id>/world/
 ```
 
 The persistent server path becomes:
 
 ```text
-/home/ec2-user/persistent_servers/<pack-name>/server/world -> /mnt/minecraft_live/<pack-name>/world
+<server-path>/world -> /mnt/minecraft_live/<server-id>/world
 ```
 
 ## Register A Pack
 
 ```bash
-sudo ./register_mc.sh <pack-name> <backup-folder>
+sudo ./register_mc.sh <server-path> <backup-folder>
 sudo systemctl start mc-startup.service
 ```
 
 Example:
 
 ```bash
-sudo ./register_mc.sh atm9 simplebackups
+sudo ./register_mc.sh /home/ec2-user/persistent_servers/atm9 simplebackups
+```
+
+Relative paths are resolved from the directory where you run the script:
+
+```bash
+cd /home/ec2-user/persistent_servers
+sudo /path/to/register_mc.sh atm9 simplebackups
 ```
 
 ## Generated Service
@@ -49,11 +55,11 @@ sudo ./register_mc.sh atm9 simplebackups
 `mc-startup.service` does all runtime setup:
 
 - Detects and mounts the AWS instance-store NVMe device.
-- Creates `/mnt/minecraft_live/<pack-name>/world`.
-- Preserves any existing real `server/world` directory by moving it aside once.
-- Symlinks `server/world` to the NVMe world directory.
-- Restores the newest backup from `server/<backup-folder>` only when
-  `/mnt/minecraft_live/<pack-name>/world/level.dat` is missing.
+- Creates `/mnt/minecraft_live/<id>/world`.
+- Preserves any existing real `<server>/world` directory by moving it aside once.
+- Symlinks `<server>/world` to the NVMe world directory.
+- Restores the newest backup from `<server>/<backup-folder>` only when
+  `/mnt/minecraft_live/<id>/world/level.dat` is missing.
 - Starts the server in a `tmux` session named `mc_console`.
 - Restarts the server process if it exits. Crash restarts keep the current NVMe
   world instead of restoring an older backup.
@@ -67,7 +73,7 @@ directory contents directly.
 ## Important Assumptions
 
 - The gp3 volume must already be mounted at `/home/ec2-user` or wherever
-  `PERSISTENT_ROOT` points.
+  your server path points.
 - The backup mod should create complete world backups under `<backup-folder>`,
   relative to the server directory.
 - Files outside `world/` remain on gp3 and are not restored from the world
@@ -83,9 +89,8 @@ directory contents directly.
 
 ```bash
 sudo env MC_USER=ec2-user \
-  PERSISTENT_ROOT=/home/ec2-user/persistent_servers \
   LIVE_ROOT=/mnt/minecraft_live \
-  ./register_mc.sh <pack-name> <backup-folder>
+  ./register_mc.sh <server-path> <backup-folder>
 ```
 
 ## Operations
