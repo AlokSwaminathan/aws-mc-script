@@ -25,11 +25,6 @@ fi
 SERVER_PATH="$1"
 SERVER_BACKUP_FOLDER="$2"
 
-if [[ "${SERVER_PATH}" == *$'\0'* ]]; then
-  echo "Error: server path contains an invalid null byte."
-  exit 1
-fi
-
 if [[ ! "${SERVER_PATH}" =~ ^[A-Za-z0-9._~/-]+$ ]]; then
   echo "Error: server path may only contain letters, numbers, dot, tilde, underscore, slash, and dash."
   exit 1
